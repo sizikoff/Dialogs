@@ -2,9 +2,14 @@ package com.amicus.myapplication;
 
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -20,112 +25,122 @@ import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
-    Button button;
-    Button date;
-    Button time;
-    TextView current;
+    ConnectivityManager connectivityManager;
+    AlertDialog alertDialog;
+    TextView logTextView;
 
-    // установка начального значение времени
-    Calendar dateAndTime = Calendar.getInstance();
+    SimpleDateFormat dateFormat =new SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.getDefault());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        button = findViewById(R.id.button);
-        time = findViewById(R.id.time);
-        date = findViewById(R.id.date);
-        current = findViewById(R.id.textview1);
-        setInitialDate();
-        button.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //класс билдера для создания диалога
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                //заголовок диалога
-                builder.setTitle("Подтверждение");
-                //иконка
-                builder.setIcon(R.drawable.ic_launcher_background);
-                //метод запрета на сворачивание диалога(опционально)
-                builder.setCancelable(false);
-                //сообщение пользователю
-                builder.setMessage("Вы уверены что хотите выйти?");
-                //кнопка согласия пользователя
-                builder.setPositiveButton("Да", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        finish();
-                    }
-                });
-                //кнопка отрицания пользователя
-                builder.setNegativeButton("Нет", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                            dialogInterface.dismiss();
-                    }
-                });
-                //кнопка нейтрального выбора
-                /*
-                builder.setNeutralButton("Не знаю", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                           //действие которое не вписывается ни в одну из предыдущих кнопок
-                    }
-                });
-                 */
-                //создание самого диалога и вывод на экран
-                AlertDialog dialog = builder.create();
-                dialog.show();
-            }
-        });
-        time.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //диалог с выбором даты(второй аргумент-слушатель который нужно предварительно создать
-                new DatePickerDialog(MainActivity.this,d,dateAndTime.get(Calendar.YEAR),dateAndTime.get(Calendar.MONTH),dateAndTime.get(Calendar.DAY_OF_MONTH)).show();
-            }
-        });
+        logTextView = findViewById(R.id.logTextView);
+        connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
 
-        date.setOnClickListener(new View.OnClickListener() {
+        alertDialog = new AlertDialog.Builder(this)
+                .setTitle("Нет интернета")
+                .setMessage("Проверьте соединение")
+                .setCancelable(false)
+                .create();
+
+        connectivityManager.registerNetworkCallback(new NetworkRequest.Builder().build(),new ConnectivityManager.NetworkCallback(){
             @Override
-            public void onClick(View view) {
-                //диалог с выбором времени(второй аргумент-слушатель который нужно предварительно создать
-                new TimePickerDialog(MainActivity.this,t,dateAndTime.get(Calendar.HOUR_OF_DAY),dateAndTime.get(Calendar.MINUTE),true).show();
+            public void onAvailable(@NonNull Network network) {
+              runOnUiThread(()->{
+                  String type = getNetworkType(network);
+                  new Thread(()->{
+                      boolean realInternet = checkInternetAccess();
+
+                      runOnUiThread(()->{
+                          if (realInternet){
+                              if (alertDialog.isShowing()) {
+                                  alertDialog.dismiss();
+                              }
+                              appendLog("Интернет появился ("+type+")");
+                          }else {
+                              if (!alertDialog.isShowing()) {
+                                  alertDialog.show();
+                              }
+                              appendLog("Сеть "+type+" подключена но без доступа в интернет");
+                          }
+                      });
+                  }).start();
+              });
+            }
+
+            @Override
+            public void onLost(@NonNull Network network) {
+                runOnUiThread(()->{
+                    if (!alertDialog.isShowing()) {
+                        alertDialog.show();
+                    }
+                    appendLog("Интернет пропал");
+                });
             }
         });
     }
 
-    //метод инициализации времени в Textview
-    private void setInitialDate() {
-    current.setText(DateUtils.formatDateTime(this,dateAndTime.getTimeInMillis(),DateUtils.FORMAT_SHOW_DATE|DateUtils.FORMAT_SHOW_YEAR|DateUtils.FORMAT_SHOW_TIME));
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (connectivityManager != null) {
+            connectivityManager.unregisterNetworkCallback(new ConnectivityManager.NetworkCallback());
+        }
+    }
+    private String getNetworkType(Network network) {
+        NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(network);
+        if (capabilities == null)
+            return "неизвестно";
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            return "Wi-Fi";
+        } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)){
+            return "мобильная сеть";
+        }else {
+            return "другая сеть";
+        }
     }
 
+    private void appendLog(String message){
+        String time = dateFormat.format(new Date());
+        logTextView.append("\n"+time+" - "+message);
+    }
 
-    //слушатель даты
-    DatePickerDialog.OnDateSetListener d = new DatePickerDialog.OnDateSetListener() {
-        @Override
-        public void onDateSet(DatePicker datePicker, int year, int monthOfYear, int dayOfMonth) {
-            dateAndTime.set(Calendar.YEAR,year);
-            dateAndTime.set(Calendar.MONTH,monthOfYear);
-            dateAndTime.set(Calendar.DAY_OF_MONTH,dayOfMonth);
-            setInitialDate();
+    //проверка пингом через сайт
+    private boolean checkInternetAccess(){
+        try {
+            URL url = new URL("https://www.google.com");
+            HttpURLConnection urlc = (HttpURLConnection) url.openConnection();
+            urlc.setConnectTimeout(2000);
+            urlc.connect();
+            return (urlc.getResponseCode()==200);
+        }catch (Exception e){
+            return false;
         }
-    };
-
-    //слушатель времени
-    TimePickerDialog.OnTimeSetListener t = new TimePickerDialog.OnTimeSetListener() {
-        @Override
-        public void onTimeSet(TimePicker timePicker, int hourOfDay, int minute) {
-            dateAndTime.set(Calendar.HOUR_OF_DAY,hourOfDay);
-            dateAndTime.set(Calendar.MINUTE,minute);
-            setInitialDate();
+    }
+    //проверка через сокет Cloudflare DNS
+    private  boolean checkInternetBySocket(){
+        try {
+            Socket socket = new Socket();
+            socket.connect(new InetSocketAddress("1.1.1.1",53),1500);
+            socket.close();
+            return true;
+        }catch (Exception e){
+            return false;
         }
-    };
-
+    }
 }
