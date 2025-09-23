@@ -22,110 +22,80 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.room.Room;
+
+import com.google.android.material.tabs.TabLayout;
 
 import java.util.Calendar;
+import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
-    Button button;
-    Button date;
-    Button time;
-    TextView current;
 
-    // установка начального значение времени
-    Calendar dateAndTime = Calendar.getInstance();
+
+    String LOG="SQL";
+
+    Button btnAdd;
+    Button btnRead;
+    Button btnClear;
+
+    EditText etName;
+    EditText etEmail;
+    EditText etPhone;
+
+    AppDatabase db;
+    UserDao userDao;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        button = findViewById(R.id.button);
-        time = findViewById(R.id.time);
-        date = findViewById(R.id.date);
-        current = findViewById(R.id.textview1);
-        setInitialDate();
-        button.setOnClickListener(new View.OnClickListener() {
+        btnAdd = findViewById(R.id.btnAdd);
+        btnRead = findViewById(R.id.btnRead);
+        btnClear = findViewById(R.id.btnClear);
+        etEmail = findViewById(R.id.etEmail);
+        etName = findViewById(R.id.etName);
+        etPhone = findViewById(R.id.etPhone);
+
+        db = Room.databaseBuilder(getApplicationContext(),AppDatabase.class,"myDb").addMigrations(AppDatabase.MIGRATION_1_2).allowMainThreadQueries().build();
+        userDao = db.userDao();
+
+        btnAdd.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                //класс билдера для создания диалога
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                //заголовок диалога
-                builder.setTitle("Подтверждение");
-                //иконка
-                builder.setIcon(R.drawable.ic_launcher_background);
-                //метод запрета на сворачивание диалога(опционально)
-                builder.setCancelable(false);
-                //сообщение пользователю
-                builder.setMessage("Вы уверены что хотите выйти?");
-                //кнопка согласия пользователя
-                builder.setPositiveButton("Да", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        finish();
-                    }
-                });
-                //кнопка отрицания пользователя
-                builder.setNegativeButton("Нет", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                            dialogInterface.dismiss();
-                    }
-                });
-                //кнопка нейтрального выбора
-                /*
-                builder.setNeutralButton("Не знаю", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                           //действие которое не вписывается ни в одну из предыдущих кнопок
-                    }
-                });
-                 */
-                //создание самого диалога и вывод на экран
-                AlertDialog dialog = builder.create();
-                dialog.show();
+                String name = etName.getText().toString();
+                String email = etEmail.getText().toString();
+                String phone = etPhone.getText().toString();
+
+                User user = new User();
+                user.name = name;
+                user.email = email;
+                user.phone = phone;
+
+                long id = userDao.insert(user);
+
+                Log.d(LOG,"Добавлен пользователь с ID "+id);
             }
         });
-        time.setOnClickListener(new View.OnClickListener() {
+        btnRead.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                //диалог с выбором даты(второй аргумент-слушатель который нужно предварительно создать
-                new DatePickerDialog(MainActivity.this,d,dateAndTime.get(Calendar.YEAR),dateAndTime.get(Calendar.MONTH),dateAndTime.get(Calendar.DAY_OF_MONTH)).show();
+                List<User> users = userDao.getAll();
+                if (users.size()==0) {
+                    Log.d(LOG,"Ничего нет");
+                }
+                for (User user:users) {
+                    Log.d(LOG,"ID= "+user.id+", name= "+ user.name+", email= "+user.email+", phone= "+user.phone);
+                }
             }
         });
 
-        date.setOnClickListener(new View.OnClickListener() {
+        btnClear.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                //диалог с выбором времени(второй аргумент-слушатель который нужно предварительно создать
-                new TimePickerDialog(MainActivity.this,t,dateAndTime.get(Calendar.HOUR_OF_DAY),dateAndTime.get(Calendar.MINUTE),true).show();
+                int count = userDao.clearAll();
+                userDao.resetAutoIncrement();
+                Log.d(LOG,"Удалено  "+count+" и сброшен инкремент");
             }
         });
     }
-
-    //метод инициализации времени в Textview
-    private void setInitialDate() {
-    current.setText(DateUtils.formatDateTime(this,dateAndTime.getTimeInMillis(),DateUtils.FORMAT_SHOW_DATE|DateUtils.FORMAT_SHOW_YEAR|DateUtils.FORMAT_SHOW_TIME));
-    }
-
-
-    //слушатель даты
-    DatePickerDialog.OnDateSetListener d = new DatePickerDialog.OnDateSetListener() {
-        @Override
-        public void onDateSet(DatePicker datePicker, int year, int monthOfYear, int dayOfMonth) {
-            dateAndTime.set(Calendar.YEAR,year);
-            dateAndTime.set(Calendar.MONTH,monthOfYear);
-            dateAndTime.set(Calendar.DAY_OF_MONTH,dayOfMonth);
-            setInitialDate();
-        }
-    };
-
-    //слушатель времени
-    TimePickerDialog.OnTimeSetListener t = new TimePickerDialog.OnTimeSetListener() {
-        @Override
-        public void onTimeSet(TimePicker timePicker, int hourOfDay, int minute) {
-            dateAndTime.set(Calendar.HOUR_OF_DAY,hourOfDay);
-            dateAndTime.set(Calendar.MINUTE,minute);
-            setInitialDate();
-        }
-    };
-
 }
