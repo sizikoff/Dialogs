@@ -15,6 +15,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.DatePicker;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.TimePicker;
@@ -23,109 +24,67 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.net.HttpURLConnection;
 import java.util.Calendar;
 
-public class MainActivity extends AppCompatActivity {
-    Button button;
-    Button date;
-    Button time;
-    TextView current;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.gson.GsonConverterFactory;
 
-    // установка начального значение времени
-    Calendar dateAndTime = Calendar.getInstance();
+public class MainActivity extends AppCompatActivity {
+
+    EditText editTextCity;
+    Button button;
+    TextView textView;
+    WeatherApi weatherApi;
+    String API_KEY = "a7b76e3c606d48effb4e257c3ff96b01";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        button = findViewById(R.id.button);
-        time = findViewById(R.id.time);
-        date = findViewById(R.id.date);
-        current = findViewById(R.id.textview1);
-        setInitialDate();
+        editTextCity = findViewById(R.id.editTextCity);
+        button = findViewById(R.id.buttonGenerate);
+        textView = findViewById(R.id.textviewResult);
+        Retrofit retrofit = new Retrofit.Builder()
+                .baseUrl("https://api.openweathermap.org/data/2.5/")
+                .addConverterFactory(GsonConverterFactory.create())
+                .build();
+
+        weatherApi = retrofit.create(WeatherApi.class);
+
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                //класс билдера для создания диалога
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                //заголовок диалога
-                builder.setTitle("Подтверждение");
-                //иконка
-                builder.setIcon(R.drawable.ic_launcher_background);
-                //метод запрета на сворачивание диалога(опционально)
-                builder.setCancelable(false);
-                //сообщение пользователю
-                builder.setMessage("Вы уверены что хотите выйти?");
-                //кнопка согласия пользователя
-                builder.setPositiveButton("Да", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        finish();
-                    }
-                });
-                //кнопка отрицания пользователя
-                builder.setNegativeButton("Нет", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                            dialogInterface.dismiss();
-                    }
-                });
-                //кнопка нейтрального выбора
-                /*
-                builder.setNeutralButton("Не знаю", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                           //действие которое не вписывается ни в одну из предыдущих кнопок
-                    }
-                });
-                 */
-                //создание самого диалога и вывод на экран
-                AlertDialog dialog = builder.create();
-                dialog.show();
-            }
-        });
-        time.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //диалог с выбором даты(второй аргумент-слушатель который нужно предварительно создать
-                new DatePickerDialog(MainActivity.this,d,dateAndTime.get(Calendar.YEAR),dateAndTime.get(Calendar.MONTH),dateAndTime.get(Calendar.DAY_OF_MONTH)).show();
-            }
-        });
-
-        date.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //диалог с выбором времени(второй аргумент-слушатель который нужно предварительно создать
-                new TimePickerDialog(MainActivity.this,t,dateAndTime.get(Calendar.HOUR_OF_DAY),dateAndTime.get(Calendar.MINUTE),true).show();
+                String city = editTextCity.getText().toString();
+                if (!city.isEmpty()) {
+                    getWeather(city);
+                }
             }
         });
     }
 
-    //метод инициализации времени в Textview
-    private void setInitialDate() {
-    current.setText(DateUtils.formatDateTime(this,dateAndTime.getTimeInMillis(),DateUtils.FORMAT_SHOW_DATE|DateUtils.FORMAT_SHOW_YEAR|DateUtils.FORMAT_SHOW_TIME));
+    private void getWeather(String city) {
+        Call<WeatherResponse> call = weatherApi.getWeather(city, API_KEY, "metric");
+        call.enqueue(new Callback<WeatherResponse>() {
+            @Override
+            public void onResponse(Call<WeatherResponse> call, Response<WeatherResponse> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    WeatherResponse weather = response.body();
+                    String description = weather.weather.get(0).description;
+                    String result = "Температура "+weather.main.temp +"°C\n"+"Погода "+description;
+                    textView.setText(result);
+                }else {
+                    textView.setText("Ошибка "+response.message());
+                }
+            }
+
+            @Override
+            public void onFailure(Call<WeatherResponse> call, Throwable t) {
+            textView.setText("Сбой "+t.getMessage());
+            }
+        });
     }
-
-
-    //слушатель даты
-    DatePickerDialog.OnDateSetListener d = new DatePickerDialog.OnDateSetListener() {
-        @Override
-        public void onDateSet(DatePicker datePicker, int year, int monthOfYear, int dayOfMonth) {
-            dateAndTime.set(Calendar.YEAR,year);
-            dateAndTime.set(Calendar.MONTH,monthOfYear);
-            dateAndTime.set(Calendar.DAY_OF_MONTH,dayOfMonth);
-            setInitialDate();
-        }
-    };
-
-    //слушатель времени
-    TimePickerDialog.OnTimeSetListener t = new TimePickerDialog.OnTimeSetListener() {
-        @Override
-        public void onTimeSet(TimePicker timePicker, int hourOfDay, int minute) {
-            dateAndTime.set(Calendar.HOUR_OF_DAY,hourOfDay);
-            dateAndTime.set(Calendar.MINUTE,minute);
-            setInitialDate();
-        }
-    };
-
 }
