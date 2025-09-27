@@ -23,109 +23,92 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.logging.HttpLoggingInterceptor;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.gson.GsonConverterFactory;
 
 public class MainActivity extends AppCompatActivity {
-    Button button;
-    Button date;
-    Button time;
-    TextView current;
+    EditText messageInput;
+    Button sendButton;
+    TextView responseOutput;
 
-    // установка начального значение времени
-    Calendar dateAndTime = Calendar.getInstance();
+    DeepSeekAPI deepSeekAPI;
+
+    String systemPrompt="Ты будешь отвечать в стиле Иван Васильевича из советского фильма";
+    double temp=0.7;
+    int max_tokens=1000;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        button = findViewById(R.id.button);
-        time = findViewById(R.id.time);
-        date = findViewById(R.id.date);
-        current = findViewById(R.id.textview1);
-        setInitialDate();
-        button.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //класс билдера для создания диалога
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                //заголовок диалога
-                builder.setTitle("Подтверждение");
-                //иконка
-                builder.setIcon(R.drawable.ic_launcher_background);
-                //метод запрета на сворачивание диалога(опционально)
-                builder.setCancelable(false);
-                //сообщение пользователю
-                builder.setMessage("Вы уверены что хотите выйти?");
-                //кнопка согласия пользователя
-                builder.setPositiveButton("Да", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        finish();
-                    }
-                });
-                //кнопка отрицания пользователя
-                builder.setNegativeButton("Нет", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                            dialogInterface.dismiss();
-                    }
-                });
-                //кнопка нейтрального выбора
-                /*
-                builder.setNeutralButton("Не знаю", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                           //действие которое не вписывается ни в одну из предыдущих кнопок
-                    }
-                });
-                 */
-                //создание самого диалога и вывод на экран
-                AlertDialog dialog = builder.create();
-                dialog.show();
-            }
-        });
-        time.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //диалог с выбором даты(второй аргумент-слушатель который нужно предварительно создать
-                new DatePickerDialog(MainActivity.this,d,dateAndTime.get(Calendar.YEAR),dateAndTime.get(Calendar.MONTH),dateAndTime.get(Calendar.DAY_OF_MONTH)).show();
-            }
-        });
+        messageInput = findViewById(R.id.message_input);
+        sendButton = findViewById(R.id.send_button);
+        responseOutput = findViewById(R.id.response_output);
 
-        date.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                //диалог с выбором времени(второй аргумент-слушатель который нужно предварительно создать
-                new TimePickerDialog(MainActivity.this,t,dateAndTime.get(Calendar.HOUR_OF_DAY),dateAndTime.get(Calendar.MINUTE),true).show();
+        HttpLoggingInterceptor loggingInterceptor =new HttpLoggingInterceptor();
+        loggingInterceptor.setLevel(HttpLoggingInterceptor.Level.BODY);
+
+        OkHttpClient client = new OkHttpClient.Builder()
+                .addInterceptor(loggingInterceptor)
+                .connectTimeout(60, TimeUnit.SECONDS)
+                .readTimeout(60,TimeUnit.SECONDS)
+                .writeTimeout(60,TimeUnit.SECONDS)
+                .build();
+
+        Retrofit retrofit = new Retrofit.Builder()
+                .baseUrl("https://api.deepseek.com/")
+                .client(client)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build();
+
+        deepSeekAPI = retrofit.create(DeepSeekAPI.class);
+
+        sendButton.setOnClickListener(v->{
+            String userInput = messageInput.getText().toString().trim();
+            if (!userInput.isEmpty()) {
+                sendMessageToDeepSeek(userInput);
             }
         });
     }
 
-    //метод инициализации времени в Textview
-    private void setInitialDate() {
-    current.setText(DateUtils.formatDateTime(this,dateAndTime.getTimeInMillis(),DateUtils.FORMAT_SHOW_DATE|DateUtils.FORMAT_SHOW_YEAR|DateUtils.FORMAT_SHOW_TIME));
+    private void sendMessageToDeepSeek(String userInput) {
+        responseOutput.setText("Загрузка");
+        List<ChatRequest.Message> messages = new ArrayList<>();
+        messages.add(new ChatRequest.Message("system",systemPrompt));
+        messages.add(new ChatRequest.Message("user",userInput));
+        ChatRequest request = new ChatRequest("deepseek-chat",messages,temp,max_tokens);
+
+        Call<ChatResponse> call = deepSeekAPI.sendMessage(request);
+        call.enqueue(new Callback<ChatResponse>() {
+            @Override
+            public void onResponse(Call<ChatResponse> call, Response<ChatResponse> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    String reply = response.body().choices.get(0).message.content;
+                    responseOutput.setText(reply);
+                    messageInput.setText("");
+                }else {
+                    responseOutput.setText("Ошибка "+response.code());
+                }
+            }
+
+            @Override
+            public void onFailure(Call<ChatResponse> call, Throwable t) {
+                Log.d("GPT","Ошибка подключения");
+                responseOutput.setText("Ошибка подключения "+t.getMessage());
+            }
+        });
     }
-
-
-    //слушатель даты
-    DatePickerDialog.OnDateSetListener d = new DatePickerDialog.OnDateSetListener() {
-        @Override
-        public void onDateSet(DatePicker datePicker, int year, int monthOfYear, int dayOfMonth) {
-            dateAndTime.set(Calendar.YEAR,year);
-            dateAndTime.set(Calendar.MONTH,monthOfYear);
-            dateAndTime.set(Calendar.DAY_OF_MONTH,dayOfMonth);
-            setInitialDate();
-        }
-    };
-
-    //слушатель времени
-    TimePickerDialog.OnTimeSetListener t = new TimePickerDialog.OnTimeSetListener() {
-        @Override
-        public void onTimeSet(TimePicker timePicker, int hourOfDay, int minute) {
-            dateAndTime.set(Calendar.HOUR_OF_DAY,hourOfDay);
-            dateAndTime.set(Calendar.MINUTE,minute);
-            setInitialDate();
-        }
-    };
 
 }
